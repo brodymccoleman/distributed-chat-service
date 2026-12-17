@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Chat test</title></head>
+<body>
+  <input id="username" placeholder="Your name">
+  <button onclick="connect()">Connect</button>
+  <p id="status">Disconnected</p>
+
+  <input id="to" placeholder="Send to">
+  <input id="text" placeholder="Message">
+  <button onclick="send()">Send</button>
+
+  <ul id="log"></ul>
+
+  <script>
+    let socket;
+
+    function connect() {
+      const name = document.getElementById('username').value;
+      socket = new WebSocket(`ws://${location.host}/ws/chat?username=${encodeURIComponent(name)}`);
+      socket.onopen = () => document.getElementById('status').textContent = 'Connected as ' + name;
+      socket.onclose = (e) => document.getElementById('status').textContent = 'Disconnected ' + e.reason;
+      socket.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        const item = document.createElement('li');
+        // textContent (not innerHTML) shows message text as plain text, which prevents XSS
+        item.textContent = `[${m.sentAt}] ${m.from} to ${m.to}: ${m.text}`;
+        document.getElementById('log').appendChild(item);
+      };
+    }
+
+    function send() {
+      socket.send(JSON.stringify({
+        to: document.getElementById('to').value,
+        text: document.getElementById('text').value
+      }));
+    }
+  </script>
+</body>
+</html>

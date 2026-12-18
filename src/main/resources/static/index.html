@@ -22,6 +22,12 @@
       socket.onclose = (e) => document.getElementById('status').textContent = 'Disconnected ' + e.reason;
       socket.onmessage = (e) => {
         const m = JSON.parse(e.data);
+
+        if (m.error) {
+          document.getElementById('status').textContent = 'Error: ' + m.error;
+          return;
+        }
+
         const item = document.createElement('li');
         // textContent (not innerHTML) shows message text as plain text, which prevents XSS
         item.textContent = `[${m.sentAt}] ${m.from} to ${m.to}: ${m.text}`;

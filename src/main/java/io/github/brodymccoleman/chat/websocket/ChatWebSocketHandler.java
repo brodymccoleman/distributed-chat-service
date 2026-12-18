@@ -3,6 +3,7 @@ package io.github.brodymccoleman.chat.websocket;
 import io.github.brodymccoleman.chat.message.ChatMessage;
 import io.github.brodymccoleman.chat.message.SendMessageRequest;
 import io.github.brodymccoleman.chat.message.UuidV7;
+import io.github.brodymccoleman.chat.message.ErrorResponse;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Optional;
@@ -13,12 +14,13 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.core.JacksonException;
 
 @Component
 public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     private static final String USERNAME_ATTRIBUTE = "username";
-
+    private static final int MAX_TEXT_LENGTH = 2_000;
     private final SessionRegistry registry;
     private final JsonMapper jsonMapper;
 
@@ -42,7 +44,20 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
         String from = (String) session.getAttributes().get(USERNAME_ATTRIBUTE);
-        SendMessageRequest request = jsonMapper.readValue(message.getPayload(), SendMessageRequest.class);
+
+        SendMessageRequest request;
+        try {
+            request = jsonMapper.readValue(message.getPayload(), SendMessageRequest.class);
+        } catch (JacksonException e) {
+            sendError(from, "Message must be valid JSON");
+            return;
+        }
+
+        String validationError = validate(request);
+        if (validationError != null) {
+            sendError(from, validationError);
+            return;
+        }
 
         ChatMessage chatMessage = new ChatMessage(UuidV7.generate(), from, request.to(), request.text(), Instant.now());
         TextMessage outGoing = new TextMessage(jsonMapper.writeValueAsString((chatMessage)));
@@ -73,5 +88,26 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         }
 
         return UriComponentsBuilder.fromUri(uri).build().getQueryParams().getFirst("username");
+    }
+
+    private static String validate (SendMessageRequest request) {
+        if (request == null || request.to() == null || request.to().isBlank()) {
+            return "Recipient is required";
+        }
+        else if (request.text() == null || request.text().isBlank()) {
+            return "Message text is required";
+        }
+        else if (request.text().length() > MAX_TEXT_LENGTH) {
+            return "Message text must be " + MAX_TEXT_LENGTH + " characters or fewer";
+        }
+
+        return null;
+    }
+
+    private void sendError (String username, String error) throws Exception {
+        Optional<WebSocketSession> sender = registry.find(username);
+        if (sender.isPresent()) {
+            sender.get().sendMessage(new TextMessage(jsonMapper.writeValueAsString(new ErrorResponse(error))));
+        }
     }
 }

@@ -1,4 +1,6 @@
 package io.github.brodymccoleman.chat.message;
 
-public class MessagePage {
-}
+import java.util.List;
+import java.util.UUID;
+
+public record MessagePage(List<ChatMessage> messages, UUID nextCursor) {}

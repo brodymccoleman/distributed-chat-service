@@ -1,36 +1,37 @@
 package io.github.brodymccoleman.chat.message;
 
-import java.nio.ByteBuffer;
 import java.security.SecureRandom;
 import java.util.UUID;
 
 public final class UuidV7 {
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX_COUNTER = 0xFFF;
 
-    private UuidV7() {}
+    private static long lastMillis = -1;
+    private static int counter;
 
-    public static  UUID generate() {
-        return generate(System.currentTimeMillis());
+    private UuidV7() {
     }
 
-    static UUID generate(long epochMillis) {
-        byte[] bytes = new byte[16];
-        RANDOM.nextBytes(bytes);
+    public static synchronized UUID generate() {
+        long now = System.currentTimeMillis();
+        if (now > lastMillis) {
+            lastMillis = now;
+            counter = RANDOM.nextInt(MAX_COUNTER / 2);
+        } else {
+            counter++;
+            if (counter > MAX_COUNTER) {
+                lastMillis++;
+                counter = 0;
+            }
+        }
+        return build(lastMillis, counter);
+    }
 
-        // First 48 bits: Milliseconds - Sort IDs by time
-        bytes[0] = (byte) (epochMillis >>> 40);
-        bytes[1] = (byte) (epochMillis >>> 32);
-        bytes[2] = (byte) (epochMillis >>> 24);
-        bytes[3] = (byte) (epochMillis >>> 16);
-        bytes[4] = (byte) (epochMillis >>> 8);
-        bytes[5] = (byte) epochMillis;
-
-        // Mark is as V7 and set standard variant bits
-        bytes[6] = (byte) ((bytes[6] & 0x0F) | 0x70);
-        bytes[8] = (byte) ((bytes[8] & 0x3F) | 0x80);
-
-        ByteBuffer buffer = ByteBuffer.wrap(bytes);
-        return new UUID(buffer.getLong(), buffer.getLong());
+    static UUID build(long epochMillis, int counter) {
+        long mostSigBits = (epochMillis << 16) | 0x7000L | (counter & MAX_COUNTER);
+        long leastSigBits = (RANDOM.nextLong() & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L;
+        return new UUID(mostSigBits, leastSigBits);
     }
 }

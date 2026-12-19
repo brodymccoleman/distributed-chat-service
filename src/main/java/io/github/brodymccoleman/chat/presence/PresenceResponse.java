@@ -1,4 +1,3 @@
 package io.github.brodymccoleman.chat.presence;
 
-public class PresenceResponse {
-}
+public record PresenceResponse(String username, boolean online) {}

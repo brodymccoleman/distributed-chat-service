@@ -2,45 +2,97 @@
 <html>
 <head><meta charset="utf-8"><title>Chat test</title></head>
 <body>
-  <input id="username" placeholder="Your name">
-  <button onclick="connect()">Connect</button>
-  <p id="status">Disconnected</p>
+<input id="username" placeholder="Your name">
+<button onclick="connect()">Connect</button>
+<p id="status">Disconnected</p>
 
-  <input id="to" placeholder="Send to">
-  <input id="text" placeholder="Message">
-  <button onclick="send()">Send</button>
+<input id="to" placeholder="Send to">
+<input id="text" placeholder="Message">
+<button onclick="send()">Send</button>
 
-  <ul id="log"></ul>
+<ul id="log"></ul>
 
-  <script>
-    let socket;
+<script>
+  let socket;
+  let currentUser;
+  const seenIds = new Set();
 
-    function connect() {
-      const name = document.getElementById('username').value;
-      socket = new WebSocket(`ws://${location.host}/ws/chat?username=${encodeURIComponent(name)}`);
-      socket.onopen = () => document.getElementById('status').textContent = 'Connected as ' + name;
-      socket.onclose = (e) => document.getElementById('status').textContent = 'Disconnected ' + e.reason;
-      socket.onmessage = (e) => {
-        const m = JSON.parse(e.data);
+  function setStatus(text) {
+    document.getElementById('status').textContent = text;
+  }
 
-        if (m.error) {
-          document.getElementById('status').textContent = 'Error: ' + m.error;
-          return;
-        }
+  function connect() {
+    currentUser = document.getElementById('username').value;
+    socket = new WebSocket(`ws://${location.host}/ws/chat?username=${encodeURIComponent(currentUser)}`);
 
-        const item = document.createElement('li');
-        // textContent (not innerHTML) shows message text as plain text, which prevents XSS
-        item.textContent = `[${m.sentAt}] ${m.from} to ${m.to}: ${m.text}`;
-        document.getElementById('log').appendChild(item);
-      };
+    // Connect first, then fetch what was missed. Anything that arrives in both
+    // ways is shown once, because show() skips IDs it has already seen.
+    socket.onopen = () => {
+      setStatus('Connected as ' + currentUser);
+      syncMissedMessages();
+    };
+    socket.onclose = (e) => setStatus('Disconnected ' + e.reason);
+    socket.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.error) {
+        setStatus('Error: ' + m.error);
+        return;
+      }
+      show(m, '');
+    };
+  }
+
+  function send() {
+    socket.send(JSON.stringify({
+      to: document.getElementById('to').value,
+      text: document.getElementById('text').value
+    }));
+  }
+
+  function show(m, label) {
+    if (seenIds.has(m.id)) {
+      return;
+    }
+    seenIds.add(m.id);
+
+    const item = document.createElement('li');
+    // textContent (not innerHTML) shows message text as plain text, which prevents XSS
+    item.textContent = `${label}[${m.sentAt}] ${m.from} to ${m.to}: ${m.text}`;
+    document.getElementById('log').appendChild(item);
+
+    rememberLastSeen(m.id);
+  }
+
+  function lastSeenKey() {
+    return 'lastSeen:' + currentUser;
+  }
+
+  // UUIDv7 strings sort by time, so a plain string comparison finds the newest ID
+  function rememberLastSeen(id) {
+    const current = localStorage.getItem(lastSeenKey());
+    if (current === null || id > current) {
+      localStorage.setItem(lastSeenKey(), id);
+    }
+  }
+
+  async function syncMissedMessages() {
+    let after = localStorage.getItem(lastSeenKey());
+    if (after === null) {
+      return; // First time on this browser: nothing to catch up on yet
     }
 
-    function send() {
-      socket.send(JSON.stringify({
-        to: document.getElementById('to').value,
-        text: document.getElementById('text').value
-      }));
+    while (after) {
+      const url = `/api/messages/sync?user=${encodeURIComponent(currentUser)}&after=${after}&limit=100`;
+      const response = await fetch(url);
+      if (!response.ok) {
+        setStatus('Sync failed: HTTP ' + response.status);
+        return;
+      }
+      const page = await response.json();
+      page.messages.forEach((m) => show(m, '(missed) '));
+      after = page.nextCursor;
     }
-  </script>
+  }
+</script>
 </body>
 </html>

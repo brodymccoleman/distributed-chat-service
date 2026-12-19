@@ -1,0 +1,1 @@
+CREATE INDEX idx_messages_recipient_id ON messages (recipient, id);
